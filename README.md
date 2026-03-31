@@ -34,10 +34,6 @@ A desktop Python app with a PyQt GUI that controls a Discord bot for voice playb
 
    ```env
    DISCORD_TOKEN=your_bot_token_here
-   DISCORD_GUILD_ID=123456789012345678
-   DISCORD_VOICE_CHANNEL_ID=123456789012345678
-   FFMPEG_PATH=
-   BOT_COMMAND_PREFIX=!
    ```
 
    `DISCORD_TOKEN` is required. The guild/channel IDs are optional defaults.
