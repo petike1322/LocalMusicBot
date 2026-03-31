@@ -43,19 +43,7 @@ A desktop Python app with a PyQt GUI that controls a Discord bot for voice playb
    ```bash
    python -m bot_app.main
    ```
-
-## Sound Effects File
-
-Create `sfx.json` in the project root:
-
-```json
-[
-  { "name": "Airhorn", "path": "C:/sounds/airhorn.mp3" },
-  { "name": "Bruh", "path": "C:/sounds/bruh.wav" }
-]
-```
-
-Click **Reload SFX** in the GUI after changes.
+or on windows run the "start.bat" file
 
 ## Bot Intents / Discord Setup
 
