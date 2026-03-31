@@ -1,0 +1,6 @@
+discord.py
+PyQt5
+python-dotenv
+yt-dlp
+pynacl
+davey
