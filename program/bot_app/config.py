@@ -7,20 +7,19 @@ from pathlib import Path
 from typing import Optional
 
 
-@dataclass(frozen=True)
+@dataclass
 class AppConfig:
     discord_token: str
     default_guild_id: Optional[int]
     default_voice_channel_id: Optional[int]
     ffmpeg_path: str
     command_prefix: str = "!crow"
+    bot_commands_enabled: bool = False
+    command_channel_id: Optional[int] = None
 
 
 def get_config() -> AppConfig:
     token = os.getenv("DISCORD_TOKEN", "").strip()
-    if not token:
-        raise ValueError("DISCORD_TOKEN is required. Set it in your environment or .env file.")
-
     ffmpeg_path = _resolve_ffmpeg_path()
     command_prefix = "!crow"
 
@@ -30,6 +29,8 @@ def get_config() -> AppConfig:
         default_voice_channel_id=None,
         ffmpeg_path=ffmpeg_path,
         command_prefix=command_prefix,
+        bot_commands_enabled=False,
+        command_channel_id=None,
     )
 
 

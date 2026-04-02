@@ -38,15 +38,7 @@ def main() -> int:
 
     app = QApplication(sys.argv)
 
-    try:
-        config = get_config()
-    except ValueError as exc:
-        QMessageBox.critical(
-            None,
-            "Configuration Error",
-            f"{exc}\n\nCreate a .env file with DISCORD_TOKEN=your_bot_token",
-        )
-        return 1
+    config = get_config()
 
     if not _check_ffmpeg(config.ffmpeg_path):
         QMessageBox.warning(

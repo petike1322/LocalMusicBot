@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import base64
 import json
 import shutil
 from pathlib import Path
 from typing import List, Optional
 
+from cryptography.fernet import Fernet, InvalidToken
 from PyQt5.QtCore import QSize, Qt
 from PyQt5.QtGui import QCloseEvent, QColor, QPalette
 from PyQt5.QtWidgets import (
+    QCheckBox,
+    QComboBox,
     QDialog,
     QFormLayout,
     QFileDialog,
@@ -29,7 +33,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from discord_bot import BotController, VoiceChannelOption
+from discord_bot import BotController, GuildOption, TextChannelOption, VoiceChannelOption
 
 
 def _app_data_dir() -> Path:
@@ -40,10 +44,16 @@ def _project_root_dir() -> Path:
     return _app_data_dir().parent
 
 
-def _sfx_dir() -> Path:
-    path = _project_root_dir() / "sfx"
+def _config_dir() -> Path:
+    path = _project_root_dir() / "config"
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def _sfx_dir() -> Path:
+    new_path = _config_dir() / "sfx"
+    new_path.mkdir(parents=True, exist_ok=True)
+    return new_path
 
 
 def _project_relative_path(path: Path) -> str:
@@ -62,25 +72,84 @@ def _resolve_sfx_path(path_text: str) -> str:
 
 
 def _settings_file() -> Path:
-    return _app_data_dir() / "ui_settings.json"
+    new_path = _config_dir() / "ui_settings.json"
+    _migrate_legacy_config(_app_data_dir() / "ui_settings.json", new_path)
+    return new_path
 
 
 def _sfx_file() -> Path:
-    return _sfx_dir() / "sfx.json"
+    new_path = _config_dir() / "sfx.json"
+    _migrate_legacy_config(_sfx_dir() / "sfx.json", new_path)
+    return new_path
+
+
+def _token_file() -> Path:
+    new_path = _config_dir() / "bot_tokens.json"
+    _migrate_legacy_config(_app_data_dir() / "bot_tokens.json", new_path)
+    return new_path
+
+
+def _config_key_file() -> Path:
+    return _config_dir() / ".config.key"
+
+
+def _get_or_create_config_key() -> bytes:
+    key_file = _config_key_file()
+    if key_file.exists():
+        value = key_file.read_text(encoding="utf-8").strip()
+        if value:
+            return value.encode("utf-8")
+    key = Fernet.generate_key()
+    key_file.write_text(key.decode("utf-8"), encoding="utf-8")
+    return key
+
+
+def _encrypt_payload(payload: str) -> str:
+    fernet = Fernet(_get_or_create_config_key())
+    encrypted = fernet.encrypt(payload.encode("utf-8"))
+    return "enc:v1:" + base64.urlsafe_b64encode(encrypted).decode("ascii")
+
+
+def _decrypt_payload(raw: str) -> str:
+    if not raw.startswith("enc:v1:"):
+        return raw
+    encoded = raw[len("enc:v1:") :].strip()
+    token = base64.urlsafe_b64decode(encoded.encode("ascii"))
+    fernet = Fernet(_get_or_create_config_key())
+    return fernet.decrypt(token).decode("utf-8")
+
+
+def _migrate_legacy_config(old_path: Path, new_path: Path) -> None:
+    if new_path.exists() or not old_path.exists():
+        return
+    new_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        old_path.replace(new_path)
+    except Exception:  # noqa: BLE001
+        try:
+            shutil.copy2(old_path, new_path)
+        except Exception:  # noqa: BLE001
+            return
 
 
 def _read_json(path: Path, default: object) -> object:
     if not path.exists():
         return default
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        raw_text = path.read_text(encoding="utf-8")
+        try:
+            payload_text = _decrypt_payload(raw_text)
+        except (InvalidToken, ValueError):
+            return default
+        return json.loads(payload_text)
     except Exception:  # noqa: BLE001
         return default
 
 
 def _write_json(path: Path, payload: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+    raw_json = json.dumps(payload, ensure_ascii=True, indent=2)
+    path.write_text(_encrypt_payload(raw_json), encoding="utf-8")
 
 
 def _copy_sfx_source_to_library(source_path_text: str) -> str:
@@ -116,9 +185,21 @@ class ConnectionDialog(QDialog):
         self.controller = controller
         self.setWindowTitle("Connection")
         self.setModal(False)
-        self.resize(460, 150)
+        self.resize(640, 380)
 
         self.guild_input = QLineEdit()
+        self.guild_input.setReadOnly(True)
+        self.select_guild_button = QPushButton("Select Server")
+        self.token_input = QLineEdit()
+        self.token_input.setEchoMode(QLineEdit.Password)
+        self.token_name_combo = QComboBox()
+        self.manage_tokens_button = QPushButton("Manage Tokens")
+        self.prefix_input = QLineEdit()
+        self.prefix_input.setPlaceholderText("e.g. ! or !crow")
+        self.commands_enabled_checkbox = QCheckBox("Enable bot text commands")
+        self.command_channel_display = QLineEdit()
+        self.command_channel_display.setReadOnly(True)
+        self.select_command_channel_button = QPushButton("Select Command Channel")
         self.connect_button = QPushButton("Connect Bot")
         self.disconnect_button = QPushButton("Disconnect Bot")
         self.join_button = QPushButton("Join Voice")
@@ -128,7 +209,21 @@ class ConnectionDialog(QDialog):
 
         layout = QVBoxLayout(self)
         form = QFormLayout()
-        form.addRow("Guild ID:", self.guild_input)
+        token_row = QHBoxLayout()
+        token_row.addWidget(self.token_name_combo, stretch=1)
+        token_row.addWidget(self.manage_tokens_button)
+        form.addRow("Saved Tokens:", token_row)
+        form.addRow("Bot Token:", self.token_input)
+        guild_row = QHBoxLayout()
+        guild_row.addWidget(self.guild_input, stretch=1)
+        guild_row.addWidget(self.select_guild_button)
+        form.addRow("Server:", guild_row)
+        form.addRow("Command Prefix:", self.prefix_input)
+        form.addRow("", self.commands_enabled_checkbox)
+        command_channel_row = QHBoxLayout()
+        command_channel_row.addWidget(self.command_channel_display, stretch=1)
+        command_channel_row.addWidget(self.select_command_channel_button)
+        form.addRow("Command Channel:", command_channel_row)
         layout.addLayout(form)
 
         actions = QHBoxLayout()
@@ -140,32 +235,165 @@ class ConnectionDialog(QDialog):
         layout.addWidget(self.save_button)
         layout.addWidget(self.status_label)
 
-        self.connect_button.clicked.connect(self.controller.start_bot)
+        self.connect_button.clicked.connect(self._connect_bot_clicked)
         self.disconnect_button.clicked.connect(self.controller.stop_bot)
         self.join_button.clicked.connect(self._join_voice)
         self.leave_button.clicked.connect(self.controller.leave_voice)
         self.save_button.clicked.connect(self.save_settings)
+        self.manage_tokens_button.clicked.connect(self._open_token_manager)
+        self.token_name_combo.currentIndexChanged.connect(self._token_selected)
+        self.select_guild_button.clicked.connect(self._pick_guild)
+        self.select_command_channel_button.clicked.connect(self._pick_command_channel)
+        self.commands_enabled_checkbox.toggled.connect(self._sync_command_channel_controls)
+        self._load_tokens()
         self._load_settings()
 
     def _load_settings(self) -> None:
         data = _read_json(_settings_file(), {})
         if not isinstance(data, dict):
             return
+        saved_token_name = str(data.get("selected_token_name", "")).strip()
+        if saved_token_name:
+            index = self.token_name_combo.findText(saved_token_name)
+            if index >= 0:
+                self.token_name_combo.setCurrentIndex(index)
         self.guild_input.setText(str(data.get("guild_id", "")).strip())
+        if not self.token_input.text().strip():
+            self.token_input.setText(str(data.get("bot_token", "")).strip())
+        self.prefix_input.setText(str(data.get("command_prefix", "!crow")).strip() or "!crow")
+        command_channel_id = str(data.get("command_channel_id", "")).strip()
+        self.command_channel_display.setText(command_channel_id)
+        self.commands_enabled_checkbox.setChecked(bool(data.get("bot_commands_enabled", False)))
+        self._sync_command_channel_controls(self.commands_enabled_checkbox.isChecked())
+        self._apply_settings_to_controller()
 
-    def save_settings(self) -> None:
+    def _apply_settings_to_controller(self) -> None:
+        self.controller.update_connection_settings(
+            token=self.token_input.text().strip(),
+            command_prefix=self.prefix_input.text().strip() or "!",
+            commands_enabled=self.commands_enabled_checkbox.isChecked(),
+            command_channel_id=self._command_channel_id(),
+        )
+
+    def save_settings(self) -> bool:
+        if self.commands_enabled_checkbox.isChecked() and not self.command_channel_display.text().strip():
+            QMessageBox.warning(
+                self,
+                "Missing Command Channel",
+                "Select one text channel before enabling bot text commands.",
+            )
+            return False
         payload = {
+            "selected_token_name": self.token_name_combo.currentText().strip(),
+            "bot_token": self.token_input.text().strip(),
             "guild_id": self.guild_input.text().strip(),
+            "command_prefix": self.prefix_input.text().strip() or "!",
+            "bot_commands_enabled": self.commands_enabled_checkbox.isChecked(),
+            "command_channel_id": self.command_channel_display.text().strip(),
         }
         _write_json(_settings_file(), payload)
+        self._apply_settings_to_controller()
         self.status_label.setText("Connection saved.")
+        return True
+
+    def _command_channel_id(self) -> Optional[int]:
+        value = self.command_channel_display.text().strip()
+        if not value:
+            return None
+        return int(value)
+
+    def _sync_command_channel_controls(self, enabled: bool) -> None:
+        self.command_channel_display.setEnabled(enabled)
+        self.select_command_channel_button.setEnabled(enabled)
+
+    def _token_entries(self) -> List[dict]:
+        raw = _read_json(_token_file(), [])
+        entries: List[dict] = []
+        if not isinstance(raw, list):
+            return entries
+        for row in raw:
+            if not isinstance(row, dict):
+                continue
+            name = str(row.get("name", "")).strip()
+            token = str(row.get("token", "")).strip()
+            if name and token:
+                entries.append({"name": name, "token": token})
+        entries.sort(key=lambda row: row["name"].lower())
+        return entries
+
+    def _load_tokens(self) -> None:
+        current_name = self.token_name_combo.currentText().strip()
+        self.token_name_combo.blockSignals(True)
+        self.token_name_combo.clear()
+        entries = self._token_entries()
+        for row in entries:
+            self.token_name_combo.addItem(row["name"], row["token"])
+        self.token_name_combo.blockSignals(False)
+        if current_name:
+            index = self.token_name_combo.findText(current_name)
+            if index >= 0:
+                self.token_name_combo.setCurrentIndex(index)
+        if self.token_name_combo.count() > 0 and not self.token_input.text().strip():
+            self._token_selected(self.token_name_combo.currentIndex())
+
+    def _open_token_manager(self) -> None:
+        dialog = TokenManagerDialog(self)
+        if dialog.exec_() == QDialog.Accepted:
+            self._load_tokens()
+
+    def _token_selected(self, index: int) -> None:
+        if index < 0:
+            return
+        token = str(self.token_name_combo.itemData(index) or "").strip()
+        if token:
+            self.token_input.setText(token)
+
+    def _guild_id(self) -> Optional[int]:
+        text = self.guild_input.text().strip()
+        if not text:
+            return None
+        return int(text)
+
+    def _pick_guild(self) -> None:
+        try:
+            guilds = self.controller.list_guilds()
+            picker = GuildPickerDialog(self, guilds)
+            if picker.exec_() != QDialog.Accepted:
+                return
+            selected_guild_id = picker.selected_guild_id()
+            if selected_guild_id is None:
+                QMessageBox.information(self, "Select Server", "Select a server first.")
+                return
+            self.guild_input.setText(str(selected_guild_id))
+        except ValueError as exc:
+            QMessageBox.warning(self, "Select Server", str(exc))
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "Select Server", str(exc))
+
+    def _pick_command_channel(self) -> None:
+        try:
+            guild_id = self._guild_id()
+            if guild_id is None:
+                raise ValueError("Guild ID is required.")
+            channels = self.controller.list_text_channels(guild_id)
+            picker = TextChannelPickerDialog(self, channels)
+            if picker.exec_() != QDialog.Accepted:
+                return
+            selected_channel_id = picker.selected_channel_id()
+            if selected_channel_id is None:
+                QMessageBox.information(self, "Select Channel", "Select a text channel first.")
+                return
+            self.command_channel_display.setText(str(selected_channel_id))
+        except ValueError as exc:
+            QMessageBox.warning(self, "Command Channel", str(exc))
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "Command Channel", str(exc))
 
     def _join_voice(self) -> None:
         try:
-            guild_text = self.guild_input.text().strip()
-            if not guild_text:
+            guild_id = self._guild_id()
+            if guild_id is None:
                 raise ValueError("Guild ID is required.")
-            guild_id = int(guild_text)
             channels = self.controller.list_voice_channels(guild_id)
             picker = VoiceChannelPickerDialog(self, channels)
             if picker.exec_() != QDialog.Accepted:
@@ -178,6 +406,12 @@ class ConnectionDialog(QDialog):
             self.save_settings()
         except ValueError as exc:
             QMessageBox.warning(self, "Join failed", str(exc))
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "Join failed", str(exc))
+
+    def _connect_bot_clicked(self) -> None:
+        if self.save_settings():
+            self.controller.start_bot()
 
 
 class VoiceChannelPickerDialog(QDialog):
@@ -232,6 +466,255 @@ class VoiceChannelPickerDialog(QDialog):
         value = item.data(0, Qt.UserRole)
         if isinstance(value, int):
             self.accept()
+
+
+class TextChannelPickerDialog(QDialog):
+    def __init__(self, parent: QWidget, channels: List[TextChannelOption]) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Select Text Command Channel")
+        self.resize(420, 460)
+        self.tree = QTreeWidget()
+        self.tree.setHeaderHidden(True)
+        self.tree.setRootIsDecorated(True)
+        self.tree.setUniformRowHeights(True)
+        self.ok_button = QPushButton("Use Selected")
+        self.cancel_button = QPushButton("Cancel")
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.tree, stretch=1)
+        actions = QHBoxLayout()
+        actions.addStretch(1)
+        actions.addWidget(self.ok_button)
+        actions.addWidget(self.cancel_button)
+        layout.addLayout(actions)
+
+        self.ok_button.clicked.connect(self.accept)
+        self.cancel_button.clicked.connect(self.reject)
+        self.tree.itemDoubleClicked.connect(self._double_click_accept)
+        self._populate(channels)
+
+    def _populate(self, channels: List[TextChannelOption]) -> None:
+        by_category: dict[str, list[TextChannelOption]] = {}
+        for row in channels:
+            by_category.setdefault(row.category_name, []).append(row)
+
+        for category_name in sorted(by_category.keys(), key=str.lower):
+            category_item = QTreeWidgetItem([category_name])
+            category_item.setData(0, Qt.UserRole, None)
+            category_item.setFlags(Qt.ItemIsEnabled)
+            self.tree.addTopLevelItem(category_item)
+            for channel in sorted(by_category[category_name], key=lambda r: r.channel_name.lower()):
+                text_item = QTreeWidgetItem([f"# {channel.channel_name}"])
+                text_item.setData(0, Qt.UserRole, channel.channel_id)
+                category_item.addChild(text_item)
+            category_item.setExpanded(True)
+
+    def selected_channel_id(self) -> Optional[int]:
+        item = self.tree.currentItem()
+        if item is None:
+            return None
+        value = item.data(0, Qt.UserRole)
+        return int(value) if isinstance(value, int) else None
+
+    def _double_click_accept(self, item: QTreeWidgetItem, _: int) -> None:
+        value = item.data(0, Qt.UserRole)
+        if isinstance(value, int):
+            self.accept()
+
+
+class GuildPickerDialog(QDialog):
+    def __init__(self, parent: QWidget, guilds: List[GuildOption]) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Select Server")
+        self.resize(420, 460)
+        self.tree = QTreeWidget()
+        self.tree.setHeaderHidden(True)
+        self.tree.setRootIsDecorated(False)
+        self.tree.setUniformRowHeights(True)
+        self.ok_button = QPushButton("Use Selected")
+        self.cancel_button = QPushButton("Cancel")
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.tree, stretch=1)
+        actions = QHBoxLayout()
+        actions.addStretch(1)
+        actions.addWidget(self.ok_button)
+        actions.addWidget(self.cancel_button)
+        layout.addLayout(actions)
+
+        self.ok_button.clicked.connect(self.accept)
+        self.cancel_button.clicked.connect(self.reject)
+        self.tree.itemDoubleClicked.connect(self._double_click_accept)
+        self._populate(guilds)
+
+    def _populate(self, guilds: List[GuildOption]) -> None:
+        for guild in sorted(guilds, key=lambda row: row.guild_name.lower()):
+            item = QTreeWidgetItem([guild.guild_name])
+            item.setData(0, Qt.UserRole, guild.guild_id)
+            self.tree.addTopLevelItem(item)
+
+    def selected_guild_id(self) -> Optional[int]:
+        item = self.tree.currentItem()
+        if item is None:
+            return None
+        value = item.data(0, Qt.UserRole)
+        return int(value) if isinstance(value, int) else None
+
+    def _double_click_accept(self, item: QTreeWidgetItem, _: int) -> None:
+        value = item.data(0, Qt.UserRole)
+        if isinstance(value, int):
+            self.accept()
+
+
+class AddTokenDialog(QDialog):
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Add Bot Token")
+        self.resize(520, 180)
+        self.name_input = QLineEdit()
+        self.token_input = QLineEdit()
+        self.token_input.setEchoMode(QLineEdit.Password)
+        self.ok_button = QPushButton("Add")
+        self.cancel_button = QPushButton("Cancel")
+
+        layout = QVBoxLayout(self)
+        form = QFormLayout()
+        form.addRow("Name:", self.name_input)
+        form.addRow("Token:", self.token_input)
+        layout.addLayout(form)
+        actions = QHBoxLayout()
+        actions.addStretch(1)
+        actions.addWidget(self.ok_button)
+        actions.addWidget(self.cancel_button)
+        layout.addLayout(actions)
+
+        self.ok_button.clicked.connect(self.accept)
+        self.cancel_button.clicked.connect(self.reject)
+
+
+class TokenManagerDialog(QDialog):
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Token Manager")
+        self.resize(560, 420)
+        self.list_widget = QListWidget()
+        self.add_button = QPushButton("Add")
+        self.edit_button = QPushButton("Edit")
+        self.remove_button = QPushButton("Remove")
+        self.sort_button = QPushButton("Sort A-Z")
+        self.save_button = QPushButton("Save")
+        self.reload_button = QPushButton("Reload")
+        self.close_button = QPushButton("Done")
+        self.status_label = QLabel()
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.list_widget, stretch=1)
+        actions = QHBoxLayout()
+        actions.addWidget(self.add_button)
+        actions.addWidget(self.edit_button)
+        actions.addWidget(self.remove_button)
+        actions.addWidget(self.sort_button)
+        actions.addWidget(self.save_button)
+        actions.addWidget(self.reload_button)
+        actions.addStretch(1)
+        actions.addWidget(self.close_button)
+        layout.addLayout(actions)
+        layout.addWidget(self.status_label)
+
+        self.add_button.clicked.connect(self._add_item)
+        self.edit_button.clicked.connect(self._edit_item)
+        self.remove_button.clicked.connect(self._remove_item)
+        self.sort_button.clicked.connect(self._sort_items)
+        self.save_button.clicked.connect(self.save_tokens)
+        self.reload_button.clicked.connect(self.load_tokens)
+        self.close_button.clicked.connect(self.accept)
+        self.load_tokens()
+
+    def _entries(self) -> List[dict]:
+        entries: List[dict] = []
+        for idx in range(self.list_widget.count()):
+            item = self.list_widget.item(idx)
+            if item is None:
+                continue
+            entries.append({"name": item.text().strip(), "token": str(item.data(Qt.UserRole)).strip()})
+        return entries
+
+    def _render_entries(self, entries: List[dict]) -> None:
+        self.list_widget.clear()
+        for row in entries:
+            item = QListWidgetItem(str(row.get("name", "")).strip())
+            token = str(row.get("token", "")).strip()
+            item.setData(Qt.UserRole, token)
+            item.setToolTip(f"Token length: {len(token)}")
+            self.list_widget.addItem(item)
+
+    def _sort_items(self) -> None:
+        entries = self._entries()
+        entries.sort(key=lambda row: row["name"].lower())
+        self._render_entries(entries)
+        self.status_label.setText("Sorted tokens.")
+
+    def _add_item(self) -> None:
+        dialog = AddTokenDialog(self)
+        if dialog.exec_() != QDialog.Accepted:
+            return
+        name = dialog.name_input.text().strip()
+        token = dialog.token_input.text().strip()
+        if not name or not token:
+            QMessageBox.warning(self, "Missing data", "Name and token are required.")
+            return
+        item = QListWidgetItem(name)
+        item.setData(Qt.UserRole, token)
+        item.setToolTip(f"Token length: {len(token)}")
+        self.list_widget.addItem(item)
+
+    def _edit_item(self) -> None:
+        item = self.list_widget.currentItem()
+        if item is None:
+            QMessageBox.information(self, "Select Token", "Pick a token entry first.")
+            return
+        dialog = AddTokenDialog(self)
+        dialog.setWindowTitle("Edit Bot Token")
+        dialog.ok_button.setText("Save")
+        dialog.name_input.setText(item.text())
+        dialog.token_input.setText(str(item.data(Qt.UserRole) or ""))
+        if dialog.exec_() != QDialog.Accepted:
+            return
+        name = dialog.name_input.text().strip()
+        token = dialog.token_input.text().strip()
+        if not name or not token:
+            QMessageBox.warning(self, "Missing data", "Name and token are required.")
+            return
+        item.setText(name)
+        item.setData(Qt.UserRole, token)
+        item.setToolTip(f"Token length: {len(token)}")
+
+    def _remove_item(self) -> None:
+        row = self.list_widget.currentRow()
+        if row >= 0:
+            self.list_widget.takeItem(row)
+
+    def load_tokens(self) -> None:
+        raw = _read_json(_token_file(), [])
+        entries: List[dict] = []
+        if isinstance(raw, list):
+            for row in raw:
+                if not isinstance(row, dict):
+                    continue
+                name = str(row.get("name", "")).strip()
+                token = str(row.get("token", "")).strip()
+                if name and token:
+                    entries.append({"name": name, "token": token})
+        entries.sort(key=lambda row: row["name"].lower())
+        self._render_entries(entries)
+        self.status_label.setText(f"{len(entries)} token(s) loaded.")
+
+    def save_tokens(self) -> None:
+        entries = [row for row in self._entries() if row["name"] and row["token"]]
+        entries.sort(key=lambda row: row["name"].lower())
+        _write_json(_token_file(), entries)
+        self._render_entries(entries)
+        self.status_label.setText("Tokens saved.")
 
 
 class AddSfxDialog(QDialog):

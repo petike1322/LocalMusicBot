@@ -4,3 +4,4 @@ python-dotenv
 yt-dlp
 pynacl
 davey
+cryptography
