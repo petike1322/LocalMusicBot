@@ -10,6 +10,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from PyQt5.QtCore import QSize, Qt
 from PyQt5.QtGui import QCloseEvent, QColor, QPalette
 from PyQt5.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -34,6 +35,191 @@ from PyQt5.QtWidgets import (
 )
 
 from discord_bot import BotController, GuildOption, TextChannelOption, VoiceChannelOption
+
+
+def _theme_tokens() -> dict[str, str]:
+    return {
+        "bg0": "#090d16",
+        "bg1": "#0f1626",
+        "bg2": "#141e31",
+        "bg3": "#1a2539",
+        "border0": "#263550",
+        "border1": "#35517d",
+        "text0": "#e8f0ff",
+        "text1": "#b4c4df",
+        "muted": "#7f92af",
+        "accent": "#69a6ff",
+        "accent_hover": "#89bbff",
+        "accent_dim": "#274778",
+        "ok": "#36d086",
+        "danger": "#ef4f6b",
+        "radius_sm": "8px",
+        "radius_md": "12px",
+        "radius_lg": "16px",
+        "font_body": "13px",
+        "font_title": "15px",
+    }
+
+
+def _build_app_stylesheet() -> str:
+    t = _theme_tokens()
+    return """
+    QWidget {{
+        background: {bg0};
+        color: {text0};
+        font-size: {font_body};
+    }}
+    QWidget#dialogSurface, QWidget#appShell {{
+        background: {bg1};
+    }}
+    QLabel#statusBanner {{
+        background: {bg2};
+        border: 1px solid {border0};
+        border-radius: {radius_sm};
+        color: {text1};
+        padding: 6px 10px;
+    }}
+    QLabel#pillLabel {{
+        background: {bg2};
+        border: 1px solid {border0};
+        border-radius: {radius_sm};
+        color: {text0};
+        padding: 6px 8px;
+    }}
+    QLabel#mutedText {{
+        color: {muted};
+    }}
+    QGroupBox {{
+        border: 1px solid {border0};
+        border-radius: {radius_lg};
+        margin-top: 12px;
+        padding-top: 14px;
+        background: {bg1};
+        font-weight: 600;
+        font-size: {font_title};
+    }}
+    QGroupBox::title {{
+        subcontrol-origin: margin;
+        left: 12px;
+        padding: 0 8px;
+        color: {text1};
+    }}
+    QLabel {{
+        background: transparent;
+    }}
+    QLineEdit, QComboBox {{
+        border: 1px solid {border0};
+        border-radius: {radius_sm};
+        padding: 8px 11px;
+        background: {bg0};
+        color: {text0};
+        selection-background-color: {accent_dim};
+    }}
+    QComboBox::drop-down {{
+        border: 0;
+        width: 22px;
+    }}
+    QLineEdit:focus, QComboBox:focus {{
+        border: 1px solid {accent};
+    }}
+    QListWidget, QTextEdit, QTreeWidget {{
+        border: 1px solid {border0};
+        border-radius: {radius_md};
+        background: {bg0};
+        color: {text0};
+        padding: 6px;
+    }}
+    QListWidget::item, QTreeWidget::item {{
+        border-radius: 6px;
+        padding: 4px;
+    }}
+    QListWidget::item:selected, QTreeWidget::item:selected {{
+        background: {accent_dim};
+    }}
+    QPushButton {{
+        border: 1px solid {border0};
+        border-radius: {radius_sm};
+        background: {bg3};
+        color: {text0};
+        padding: 8px 12px;
+        font-weight: 600;
+    }}
+    QPushButton:hover {{
+        background: #22324d;
+        border-color: {border1};
+    }}
+    QPushButton:pressed {{
+        background: #1a2740;
+    }}
+    QPushButton[variant="primary"] {{
+        background: {accent};
+        color: #061326;
+        border: 1px solid {accent};
+    }}
+    QPushButton[variant="primary"]:hover {{
+        background: {accent_hover};
+        border: 1px solid {accent_hover};
+    }}
+    QPushButton[variant="danger"] {{
+        background: rgba(239,79,107,0.16);
+        border: 1px solid rgba(239,79,107,0.6);
+        color: #ffcad3;
+    }}
+    QPushButton[variant="subtle"] {{
+        background: transparent;
+        border: 1px solid {border0};
+        color: {text1};
+    }}
+    QPushButton:disabled {{
+        color: {muted};
+        border-color: #1f2d47;
+        background: #111a2b;
+    }}
+    QCheckBox {{
+        spacing: 8px;
+        color: {text1};
+    }}
+    QCheckBox::indicator {{
+        width: 15px;
+        height: 15px;
+        border-radius: 4px;
+        border: 1px solid {border1};
+        background: {bg0};
+    }}
+    QCheckBox::indicator:checked {{
+        background: {accent};
+    }}
+    QSlider::groove:horizontal {{
+        border: 0;
+        height: 7px;
+        background: #20304a;
+        border-radius: 4px;
+    }}
+    QSlider::sub-page:horizontal {{
+        background: {accent};
+        border-radius: 4px;
+    }}
+    QSlider::handle:horizontal {{
+        background: #dce8ff;
+        border: 1px solid {accent};
+        width: 16px;
+        margin: -5px 0;
+        border-radius: 8px;
+    }}
+    QScrollBar:vertical {{
+        background: {bg1};
+        width: 10px;
+        margin: 4px 0;
+    }}
+    QScrollBar::handle:vertical {{
+        background: #314a71;
+        min-height: 24px;
+        border-radius: 5px;
+    }}
+    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+        height: 0;
+    }}
+    """.format(**t)
 
 
 def _app_data_dir() -> Path:
@@ -186,6 +372,7 @@ class ConnectionDialog(QDialog):
         self.setWindowTitle("Connection")
         self.setModal(False)
         self.resize(640, 380)
+        self.setObjectName("dialogSurface")
 
         self.guild_input = QLineEdit()
         self.guild_input.setReadOnly(True)
@@ -201,14 +388,23 @@ class ConnectionDialog(QDialog):
         self.command_channel_display.setReadOnly(True)
         self.select_command_channel_button = QPushButton("Select Command Channel")
         self.connect_button = QPushButton("Connect Bot")
+        self.connect_button.setProperty("variant", "primary")
         self.disconnect_button = QPushButton("Disconnect Bot")
+        self.disconnect_button.setProperty("variant", "danger")
         self.join_button = QPushButton("Join Voice")
+        self.join_button.setProperty("variant", "primary")
         self.leave_button = QPushButton("Leave Voice")
+        self.leave_button.setProperty("variant", "subtle")
         self.save_button = QPushButton("Save Connection")
+        self.save_button.setProperty("variant", "primary")
         self.status_label = QLabel("Saved connection settings are loaded.")
+        self.status_label.setObjectName("mutedText")
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(10)
         form = QFormLayout()
+        form.setSpacing(10)
         token_row = QHBoxLayout()
         token_row.addWidget(self.token_name_combo, stretch=1)
         token_row.addWidget(self.manage_tokens_button)
@@ -419,14 +615,19 @@ class VoiceChannelPickerDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Select Voice Channel")
         self.resize(420, 460)
+        self.setObjectName("dialogSurface")
         self.tree = QTreeWidget()
         self.tree.setHeaderHidden(True)
         self.tree.setRootIsDecorated(True)
         self.tree.setUniformRowHeights(True)
         self.ok_button = QPushButton("Join Selected")
+        self.ok_button.setProperty("variant", "primary")
         self.cancel_button = QPushButton("Cancel")
+        self.cancel_button.setProperty("variant", "subtle")
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(10)
         layout.addWidget(self.tree, stretch=1)
         actions = QHBoxLayout()
         actions.addStretch(1)
@@ -473,14 +674,19 @@ class TextChannelPickerDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Select Text Command Channel")
         self.resize(420, 460)
+        self.setObjectName("dialogSurface")
         self.tree = QTreeWidget()
         self.tree.setHeaderHidden(True)
         self.tree.setRootIsDecorated(True)
         self.tree.setUniformRowHeights(True)
         self.ok_button = QPushButton("Use Selected")
+        self.ok_button.setProperty("variant", "primary")
         self.cancel_button = QPushButton("Cancel")
+        self.cancel_button.setProperty("variant", "subtle")
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(10)
         layout.addWidget(self.tree, stretch=1)
         actions = QHBoxLayout()
         actions.addStretch(1)
@@ -527,14 +733,19 @@ class GuildPickerDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Select Server")
         self.resize(420, 460)
+        self.setObjectName("dialogSurface")
         self.tree = QTreeWidget()
         self.tree.setHeaderHidden(True)
         self.tree.setRootIsDecorated(False)
         self.tree.setUniformRowHeights(True)
         self.ok_button = QPushButton("Use Selected")
+        self.ok_button.setProperty("variant", "primary")
         self.cancel_button = QPushButton("Cancel")
+        self.cancel_button.setProperty("variant", "subtle")
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(10)
         layout.addWidget(self.tree, stretch=1)
         actions = QHBoxLayout()
         actions.addStretch(1)
@@ -571,13 +782,18 @@ class AddTokenDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Add Bot Token")
         self.resize(520, 180)
+        self.setObjectName("dialogSurface")
         self.name_input = QLineEdit()
         self.token_input = QLineEdit()
         self.token_input.setEchoMode(QLineEdit.Password)
         self.ok_button = QPushButton("Add")
+        self.ok_button.setProperty("variant", "primary")
         self.cancel_button = QPushButton("Cancel")
+        self.cancel_button.setProperty("variant", "subtle")
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(10)
         form = QFormLayout()
         form.addRow("Name:", self.name_input)
         form.addRow("Token:", self.token_input)
@@ -597,17 +813,27 @@ class TokenManagerDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Token Manager")
         self.resize(560, 420)
+        self.setObjectName("dialogSurface")
         self.list_widget = QListWidget()
         self.add_button = QPushButton("Add")
+        self.add_button.setProperty("variant", "primary")
         self.edit_button = QPushButton("Edit")
         self.remove_button = QPushButton("Remove")
+        self.remove_button.setProperty("variant", "danger")
         self.sort_button = QPushButton("Sort A-Z")
+        self.sort_button.setProperty("variant", "subtle")
         self.save_button = QPushButton("Save")
+        self.save_button.setProperty("variant", "primary")
         self.reload_button = QPushButton("Reload")
+        self.reload_button.setProperty("variant", "subtle")
         self.close_button = QPushButton("Done")
+        self.close_button.setProperty("variant", "subtle")
         self.status_label = QLabel()
+        self.status_label.setObjectName("mutedText")
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(10)
         layout.addWidget(self.list_widget, stretch=1)
         actions = QHBoxLayout()
         actions.addWidget(self.add_button)
@@ -722,13 +948,18 @@ class AddSfxDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Add Sound Effect")
         self.resize(500, 140)
+        self.setObjectName("dialogSurface")
         self.name_input = QLineEdit()
         self.path_input = QLineEdit()
         self.browse_button = QPushButton("Browse")
         self.ok_button = QPushButton("Add")
+        self.ok_button.setProperty("variant", "primary")
         self.cancel_button = QPushButton("Cancel")
+        self.cancel_button.setProperty("variant", "subtle")
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(10)
         form = QFormLayout()
         form.addRow("Name:", self.name_input)
         row = QHBoxLayout()
@@ -764,15 +995,24 @@ class SfxManagerDialog(QDialog):
         self.setWindowTitle("SFX Manager")
         self.setModal(False)
         self.resize(560, 420)
+        self.setObjectName("dialogSurface")
         self.list_widget = QListWidget()
         self.add_button = QPushButton("Add")
+        self.add_button.setProperty("variant", "primary")
         self.remove_button = QPushButton("Remove")
+        self.remove_button.setProperty("variant", "danger")
         self.sort_button = QPushButton("Sort A-Z")
+        self.sort_button.setProperty("variant", "subtle")
         self.save_button = QPushButton("Save")
+        self.save_button.setProperty("variant", "primary")
         self.reload_button = QPushButton("Reload")
+        self.reload_button.setProperty("variant", "subtle")
         self.status_label = QLabel()
+        self.status_label.setObjectName("mutedText")
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(10)
         layout.addWidget(self.list_widget, stretch=1)
         actions = QHBoxLayout()
         actions.addWidget(self.add_button)
@@ -875,7 +1115,12 @@ class LogsWindow(QMainWindow):
         self.resize(760, 360)
         self.output = QTextEdit()
         self.output.setReadOnly(True)
-        self.setCentralWidget(self.output)
+        shell = QWidget()
+        shell.setObjectName("appShell")
+        layout = QVBoxLayout(shell)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.addWidget(self.output)
+        self.setCentralWidget(shell)
 
     def append_log(self, message: str) -> None:
         self.output.append(message)
@@ -896,9 +1141,13 @@ class MainWindow(QMainWindow):
         self.sfx_url_input.setPlaceholderText("Enter SFX URL or local path")
         self.sfx_list = QListWidget()
         self.now_playing_label = QLabel("-")
+        self.now_playing_label.setObjectName("pillLabel")
         self.status_banner = QLabel("Status: Disconnected")
+        self.status_banner.setObjectName("statusBanner")
         self.voice_status_label = QLabel("Voice: Not connected")
+        self.voice_status_label.setObjectName("pillLabel")
         self.time_label = QLabel("00:00 / 00:00")
+        self.time_label.setObjectName("pillLabel")
         self.volume_slider = QSlider(Qt.Horizontal)
         self.volume_slider.setRange(0, 100)
         self.volume_slider.setValue(50)
@@ -930,6 +1179,7 @@ class MainWindow(QMainWindow):
         self.sfx_manager_dialog.reload_button.clicked.connect(self._load_sfx_into_main)
 
         self._apply_media_icons()
+        self._apply_button_variants()
         self._build_ui()
         self._apply_modern_theme()
         self._wire_signals()
@@ -938,12 +1188,13 @@ class MainWindow(QMainWindow):
 
     def _build_ui(self) -> None:
         central = QWidget()
+        central.setObjectName("appShell")
         root = QVBoxLayout(central)
-        root.setContentsMargins(14, 14, 14, 14)
-        root.setSpacing(12)
+        root.setContentsMargins(18, 18, 18, 18)
+        root.setSpacing(14)
 
         top_row = QHBoxLayout()
-        top_row.setSpacing(8)
+        top_row.setSpacing(10)
         top_row.addWidget(self.connection_indicator)
         top_row.addWidget(self.open_connection_button)
         top_row.addWidget(self.open_sfx_button)
@@ -953,21 +1204,21 @@ class MainWindow(QMainWindow):
         root.addLayout(top_row)
 
         content_row = QHBoxLayout()
-        content_row.setSpacing(12)
+        content_row.setSpacing(14)
 
         music_box = QGroupBox("Player")
         music_layout = QVBoxLayout(music_box)
-        music_layout.setContentsMargins(12, 12, 12, 12)
-        music_layout.setSpacing(10)
+        music_layout.setContentsMargins(14, 14, 14, 14)
+        music_layout.setSpacing(12)
         source_row = QHBoxLayout()
-        source_row.setSpacing(8)
+        source_row.setSpacing(10)
         source_row.addWidget(self.source_input)
         source_row.addWidget(self.browse_button)
         source_row.addWidget(self.queue_button)
         music_layout.addLayout(source_row)
 
         playback_row = QHBoxLayout()
-        playback_row.setSpacing(8)
+        playback_row.setSpacing(10)
         playback_row.addStretch(1)
         playback_row.addWidget(self.play_pause_button)
         playback_row.addWidget(self.stop_button)
@@ -984,16 +1235,16 @@ class MainWindow(QMainWindow):
 
         sfx_box = QGroupBox("Sound Effects")
         sfx_layout = QVBoxLayout(sfx_box)
-        sfx_layout.setContentsMargins(12, 12, 12, 12)
-        sfx_layout.setSpacing(10)
+        sfx_layout.setContentsMargins(14, 14, 14, 14)
+        sfx_layout.setSpacing(12)
         sfx_source_row = QHBoxLayout()
-        sfx_source_row.setSpacing(8)
+        sfx_source_row.setSpacing(10)
         sfx_source_row.addWidget(self.sfx_url_input)
         sfx_source_row.addWidget(self.play_sfx_url_button)
         sfx_layout.addLayout(sfx_source_row)
         sfx_layout.addWidget(self.sfx_list)
         sfx_buttons = QHBoxLayout()
-        sfx_buttons.setSpacing(8)
+        sfx_buttons.setSpacing(10)
         sfx_buttons.addWidget(self.play_sfx_button)
         sfx_buttons.addWidget(self.stop_sfx_button)
         sfx_buttons.addWidget(self.reload_sfx_button)
@@ -1123,9 +1374,10 @@ class MainWindow(QMainWindow):
 
     def _set_indicator(self, connected: bool) -> None:
         palette = self.connection_indicator.palette()
+        tokens = _theme_tokens()
         palette.setColor(
             QPalette.Window,
-            QColor("#22aa44") if connected else QColor("#aa3333"),
+            QColor(tokens["ok"]) if connected else QColor(tokens["danger"]),
         )
         self.connection_indicator.setPalette(palette)
 
@@ -1160,8 +1412,8 @@ class MainWindow(QMainWindow):
         ]
         for button in icon_only_buttons:
             button.setText("")
-            button.setIconSize(QSize(18, 18))
-            button.setFixedSize(32, 32)
+            button.setIconSize(QSize(20, 20))
+            button.setFixedSize(38, 38)
 
         self.open_connection_button.setToolTip("Connection")
         self.open_sfx_button.setToolTip("SFX Manager")
@@ -1175,6 +1427,21 @@ class MainWindow(QMainWindow):
         self.play_sfx_button.setToolTip("Play selected SFX")
         self.stop_sfx_button.setToolTip("Stop SFX")
         self.reload_sfx_button.setToolTip("Reload SFX")
+
+    def _apply_button_variants(self) -> None:
+        for button in [
+            self.open_connection_button,
+            self.open_sfx_button,
+            self.open_logs_button,
+            self.browse_button,
+            self.stop_button,
+            self.stop_sfx_button,
+            self.reload_sfx_button,
+        ]:
+            button.setProperty("variant", "subtle")
+        for button in [self.queue_button, self.play_pause_button, self.play_sfx_url_button, self.play_sfx_button]:
+            button.setProperty("variant", "primary")
+        self.skip_button.setProperty("variant", "danger")
 
     def _update_progress(self, elapsed_seconds: int, total_seconds: int, seekable: bool) -> None:
         if elapsed_seconds > 0 and self.playback_mode != "paused":
@@ -1203,83 +1470,11 @@ class MainWindow(QMainWindow):
         event.accept()
 
     def _apply_modern_theme(self) -> None:
-        self.setStyleSheet(
-            """
-            QWidget {
-                background: #12161f;
-                color: #e8edf7;
-                font-size: 12px;
-            }
-            QGroupBox {
-                border: 1px solid #2a3242;
-                border-radius: 10px;
-                margin-top: 10px;
-                padding-top: 12px;
-                background: #171d29;
-                font-weight: 600;
-            }
-            QGroupBox::title {
-                subcontrol-origin: margin;
-                left: 10px;
-                padding: 0 6px;
-                color: #9db2d6;
-            }
-            QLabel {
-                background: transparent;
-            }
-            QLineEdit {
-                border: 1px solid #2e3b52;
-                border-radius: 8px;
-                padding: 7px 10px;
-                background: #0f141d;
-                color: #eff3fb;
-            }
-            QLineEdit:focus {
-                border: 1px solid #4b8dff;
-            }
-            QListWidget, QTextEdit {
-                border: 1px solid #2e3b52;
-                border-radius: 10px;
-                background: #0f141d;
-                color: #e8edf7;
-                padding: 4px;
-            }
-            QPushButton {
-                border: 1px solid #30415e;
-                border-radius: 9px;
-                background: #1d2636;
-            }
-            QPushButton:hover {
-                background: #243047;
-                border-color: #446392;
-            }
-            QPushButton:pressed {
-                background: #1a2333;
-            }
-            QPushButton:disabled {
-                color: #7a869c;
-                border-color: #293141;
-                background: #171d29;
-            }
-            QSlider::groove:horizontal {
-                border: 0;
-                height: 6px;
-                background: #273248;
-                border-radius: 3px;
-            }
-            QSlider::sub-page:horizontal {
-                background: #4f8dff;
-                border-radius: 3px;
-            }
-            QSlider::handle:horizontal {
-                background: #d8e4ff;
-                border: 1px solid #4f8dff;
-                width: 14px;
-                margin: -5px 0;
-                border-radius: 7px;
-            }
-            """
-        )
+        stylesheet = _build_app_stylesheet()
+        app = QApplication.instance()
+        if app is not None:
+            app.setStyleSheet(stylesheet)
+        self.setStyleSheet(stylesheet)
 
     @staticmethod
     def _format_time(seconds: int) -> str:
