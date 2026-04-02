@@ -1,1 +1,4 @@
 program/bot_app/.env
+program/config/
+**/__pycache__/
+*.pyc
