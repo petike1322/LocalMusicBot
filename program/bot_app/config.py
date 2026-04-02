@@ -13,7 +13,7 @@ class AppConfig:
     default_guild_id: Optional[int]
     default_voice_channel_id: Optional[int]
     ffmpeg_path: str
-    command_prefix: str = "!"
+    command_prefix: str = "!crow"
 
 
 def get_config() -> AppConfig:
@@ -22,7 +22,7 @@ def get_config() -> AppConfig:
         raise ValueError("DISCORD_TOKEN is required. Set it in your environment or .env file.")
 
     ffmpeg_path = _resolve_ffmpeg_path()
-    command_prefix = "!"
+    command_prefix = "!crow"
 
     return AppConfig(
         discord_token=token,
