@@ -19,24 +19,17 @@ A desktop Python app with a PyQt GUI that controls a Discord bot for voice playb
 - `ffmpeg` available via one of:
   - bundled at `bot_app/ffmpeg/bin/ffmpeg(.exe)` or `bot_app/ffmpeg/ffmpeg(.exe)`
   - installed in PATH
-  - `FFMPEG_PATH` in `.env`
 - A Discord bot token with required intents and voice permissions
 
 ## Setup
 
 1. Install dependencies:
 
+  
    ```bash
    pip install -r requirements.txt
    ```
-
-2. Create a `.env` file in the project root:
-
-   ```env
-   DISCORD_TOKEN=your_bot_token_here
-   ```
-
-   `DISCORD_TOKEN` is required. The guild/channel IDs are optional defaults.
+  or just start the batch file, it auto updates
 
 3. Run:
 
